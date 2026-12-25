@@ -15,7 +15,13 @@ CREATE TABLE IF NOT EXISTS forums(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NU
 CREATE TABLE IF NOT EXISTS threads(id INTEGER PRIMARY KEY,forum_id INTEGER NOT NULL,user_id INTEGER NOT NULL,title TEXT NOT NULL,locked INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS posts(id INTEGER PRIMARY KEY,thread_id INTEGER NOT NULL,user_id INTEGER NOT NULL,body TEXT NOT NULL,edited INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY,post_id INTEGER NOT NULL,user_id INTEGER NOT NULL,reason TEXT NOT NULL,created_at TEXT NOT NULL,resolved INTEGER NOT NULL DEFAULT 0);
+
+CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY,sender_id INTEGER NOT NULL,recipient_id INTEGER NOT NULL,body TEXT NOT NULL,read_at TEXT,created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages(sender_id,recipient_id,created_at);
+CREATE TABLE IF NOT EXISTS bookmarks(user_id INTEGER NOT NULL,thread_id INTEGER NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(user_id,thread_id));
+CREATE TABLE IF NOT EXISTS reactions(user_id INTEGER NOT NULL,thread_id INTEGER NOT NULL,reaction TEXT NOT NULL DEFAULT 'like',created_at TEXT NOT NULL,PRIMARY KEY(user_id,thread_id,reaction));
 `);
+if(!db.prepare("PRAGMA table_info(users)").all().some(c=>c.name==='bio'))db.exec("ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''");
 const now=()=>new Date().toISOString(), hash=t=>crypto.createHash('sha256').update(t).digest('hex');
 if(!db.prepare('SELECT id FROM forums LIMIT 1').get()){
  const add=db.prepare('INSERT INTO forums(name,description,created_at) VALUES(?,?,?)');
@@ -23,6 +29,18 @@ if(!db.prepare('SELECT id FROM forums LIMIT 1').get()){
  add.run('Technology','Programming, Linux, hardware and technology.',now());
  add.run('Support','Questions, troubleshooting and help.',now());
 }
+
+const extraForums=[
+ ['Security Research','Defensive security, vulnerability analysis and responsible disclosure.'],
+ ['Reverse Engineering','Software internals, interoperability and debugging.'],
+ ['Development','Programming, tools, open-source projects and code review.'],
+ ['Privacy & OPSEC','Personal privacy, threat modeling and safer computing.'],
+ ['Labs & CTF','Authorized labs, capture-the-flag challenges and writeups.'],
+ ['Marketplace','Lawful services, software, hardware and community projects.']
+];
+const addForum=db.prepare('INSERT OR IGNORE INTO forums(name,description,created_at) VALUES(?,?,?)');
+for(const f of extraForums)addForum.run(f[0],f[1],now());
+
 const adminUser=process.env.ADMIN_USERNAME,adminPass=process.env.ADMIN_PASSWORD;
 if(adminUser&&adminPass&&!db.prepare('SELECT id FROM users WHERE username=?').get(adminUser)){
  db.prepare('INSERT INTO users(username,display_name,password_hash,role,created_at) VALUES(?,?,?,?,?)').run(adminUser,adminUser,bcrypt.hashSync(adminPass,12),'admin',now());
@@ -90,6 +108,70 @@ app.get('/api/admin/reports',admin,(req,res)=>res.json({reports:db.prepare(`SELE
 app.post('/api/admin/users/:id/ban',admin,(req,res)=>{db.prepare('UPDATE users SET banned=1 WHERE id=?').run(Number(req.params.id));db.prepare('DELETE FROM sessions WHERE user_id=?').run(Number(req.params.id));res.json({ok:true})});
 app.post('/api/admin/threads/:id/lock',admin,(req,res)=>{db.prepare('UPDATE threads SET locked=1 WHERE id=?').run(Number(req.params.id));res.json({ok:true})});
 app.post('/api/admin/reports/:id/resolve',admin,(req,res)=>{db.prepare('UPDATE reports SET resolved=1 WHERE id=?').run(Number(req.params.id));res.json({ok:true})});
+
+
+// Extended community features.
+app.get('/api/messages',auth,(req,res)=>{
+ const rows=db.prepare("SELECT m.*,u.username,u.display_name FROM messages m JOIN users u ON u.id=CASE WHEN m.sender_id=? THEN m.recipient_id ELSE m.sender_id END WHERE m.sender_id=? OR m.recipient_id=? ORDER BY m.created_at DESC").all(req.user.id,req.user.id,req.user.id);
+ const latest=new Map();for(const m of rows){if(!latest.has(m.username))latest.set(m.username,{username:m.username,display_name:m.display_name,last_message:m.body,created_at:m.created_at,unread:0});if(m.recipient_id===req.user.id&&!m.read_at)latest.get(m.username).unread++;}
+ res.json({conversations:[...latest.values()]});
+});
+app.get('/api/messages/:username',auth,(req,res)=>{
+ const other=db.prepare('SELECT id,username,display_name FROM users WHERE username=? AND banned=0').get(req.params.username);
+ if(!other)return res.status(404).json({error:'User not found'});
+ db.prepare('UPDATE messages SET read_at=? WHERE sender_id=? AND recipient_id=? AND read_at IS NULL').run(now(),other.id,req.user.id);
+ const messages=db.prepare('SELECT id,sender_id,recipient_id,body,read_at,created_at FROM messages WHERE (sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?) ORDER BY id ASC LIMIT 200').all(req.user.id,other.id,other.id,req.user.id);
+ res.json({other,messages});
+});
+app.post('/api/messages/:username',auth,(req,res)=>{
+ const other=db.prepare('SELECT id FROM users WHERE username=? AND banned=0').get(req.params.username);
+ if(!other)return res.status(404).json({error:'User not found'});
+ if(other.id===req.user.id)return res.status(400).json({error:'You cannot message yourself'});
+ if(!validBody(req.body.body,4000))return res.status(400).json({error:'Message must be 1-4000 characters'});
+ const info=db.prepare('INSERT INTO messages(sender_id,recipient_id,body,created_at) VALUES(?,?,?,?)').run(req.user.id,other.id,req.body.body.trim(),now());
+ res.status(201).json({id:info.lastInsertRowid});
+});
+app.get('/api/bookmarks',auth,(req,res)=>{
+ const threads=db.prepare('SELECT t.*,f.name forum_name,u.username,u.display_name FROM bookmarks b JOIN threads t ON t.id=b.thread_id JOIN forums f ON f.id=t.forum_id JOIN users u ON u.id=t.user_id WHERE b.user_id=? ORDER BY b.created_at DESC').all(req.user.id);
+ res.json({threads});
+});
+app.post('/api/threads/:id/bookmark',auth,(req,res)=>{
+ const t=db.prepare('SELECT id FROM threads WHERE id=?').get(Number(req.params.id));if(!t)return res.status(404).json({error:'Thread not found'});
+ db.prepare('INSERT OR IGNORE INTO bookmarks(user_id,thread_id,created_at) VALUES(?,?,?)').run(req.user.id,t.id,now());res.json({saved:true});
+});
+app.delete('/api/threads/:id/bookmark',auth,(req,res)=>{
+ db.prepare('DELETE FROM bookmarks WHERE user_id=? AND thread_id=?').run(req.user.id,Number(req.params.id));res.json({saved:false});
+});
+app.post('/api/threads/:id/reaction',auth,(req,res)=>{
+ const t=db.prepare('SELECT id FROM threads WHERE id=?').get(Number(req.params.id));if(!t)return res.status(404).json({error:'Thread not found'});
+ const reaction=['like','useful','interesting'].includes(req.body.reaction)?req.body.reaction:'like';
+ const exists=db.prepare('SELECT 1 FROM reactions WHERE user_id=? AND thread_id=? AND reaction=?').get(req.user.id,t.id,reaction);
+ if(exists)db.prepare('DELETE FROM reactions WHERE user_id=? AND thread_id=? AND reaction=?').run(req.user.id,t.id,reaction);
+ else db.prepare('INSERT INTO reactions(user_id,thread_id,reaction,created_at) VALUES(?,?,?,?)').run(req.user.id,t.id,reaction,now());
+ const counts=db.prepare('SELECT reaction,COUNT(*) count FROM reactions WHERE thread_id=? GROUP BY reaction').all(t.id);
+ res.json({active:!exists,counts});
+});
+app.put('/api/profile',auth,(req,res)=>{
+ const bio=typeof req.body.bio==='string'?req.body.bio.trim().slice(0,500):null;
+ const display=typeof req.body.display_name==='string'?req.body.display_name.trim().slice(0,40):null;
+ if(bio===null&&display===null)return res.status(400).json({error:'Nothing to update'});
+ if(bio!==null)db.prepare('UPDATE users SET bio=? WHERE id=?').run(bio,req.user.id);
+ if(display!==null&&display.length)db.prepare('UPDATE users SET display_name=? WHERE id=?').run(display,req.user.id);
+ res.json({user:cleanUser(db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id))});
+});
+app.get('/api/users/:username/threads',(req,res)=>{
+ const u=db.prepare('SELECT id FROM users WHERE username=?').get(req.params.username);if(!u)return res.status(404).json({error:'User not found'});
+ res.json({threads:db.prepare('SELECT t.*,f.name forum_name FROM threads t JOIN forums f ON f.id=t.forum_id WHERE t.user_id=? ORDER BY t.created_at DESC LIMIT 50').all(u.id)});
+});
+app.get('/api/admin/stats',admin,(req,res)=>{
+ res.json({users:db.prepare('SELECT COUNT(*) count FROM users WHERE banned=0').get().count,threads:db.prepare('SELECT COUNT(*) count FROM threads').get().count,posts:db.prepare('SELECT COUNT(*) count FROM posts').get().count,reports:db.prepare('SELECT COUNT(*) count FROM reports WHERE resolved=0').get().count});
+});
+app.post('/api/admin/threads/:id/unlock',admin,(req,res)=>{db.prepare('UPDATE threads SET locked=0 WHERE id=?').run(Number(req.params.id));res.json({ok:true})});
+app.delete('/api/admin/threads/:id',admin,(req,res)=>{
+ const id=Number(req.params.id);const tx=db.transaction(()=>{db.prepare('DELETE FROM posts WHERE thread_id=?').run(id);db.prepare('DELETE FROM bookmarks WHERE thread_id=?').run(id);db.prepare('DELETE FROM reactions WHERE thread_id=?').run(id);db.prepare('DELETE FROM threads WHERE id=?').run(id)});tx();res.json({ok:true});
+});
+app.get('/messages',(req,res)=>res.sendFile(path.join(__dirname,'../public/messages.html')));
+app.get('/bookmarks',(req,res)=>res.sendFile(path.join(__dirname,'../public/bookmarks.html')));
 
 app.use(express.static(path.join(__dirname,'../public'),{extensions:['html']}));
 app.get('/thread',(req,res)=>res.sendFile(path.join(__dirname,'../public/thread.html')));
