@@ -31,7 +31,7 @@ const seed=()=>({
 let db=load();
 function load(){try{const x=JSON.parse(localStorage.getItem(KEY));if(x&&Array.isArray(x.forums)&&Array.isArray(x.threads))return x}catch(e){}return seed()}
 function save(){localStorage.setItem(KEY,JSON.stringify(db))}
-function user(){return db.users.find(x=>x.id===db.session)||null}
+function user(){const u=db.users.find(x=>x.id===db.session)||null;return u?.banned?null:u}
 function forum(fid){return db.forums.find(x=>x.id===fid)}
 function author(uid){return db.users.find(x=>x.id===uid)||{username:'unknown',display:'Unknown'}}
 function toast(s){const e=$('#toast');e.textContent=s;e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),2300)}
@@ -40,6 +40,7 @@ function route(){return (location.hash.slice(1)||'home').split('/')}
 function nav(){
  const u=user(),links=[['home','Home'],['forums','Forums'],['search','Search']];
  if(u)links.push(['messages','Messages'],['bookmarks','Saved'],['profile','Profile']);
+ if(u?.role==='admin')links.push(['admin','Moderate']);
  links.push([u?'logout':'login',u?'Sign out':'Sign in']);
  if(!u)links.push(['register','Join']);
  const markup=links.map(([r,t])=>r==='logout'?'<button class="nav-link" data-action="logout">Sign out</button>':`<a class="nav-link ${route()[0]===r?'active':''}" href="#${r}">${t}</a>`).join('');
@@ -78,7 +79,7 @@ function threadPage(tid){
 function authPage(kind){
  const reg=kind==='register';
  $('#app').innerHTML=`<div style="max-width:480px;margin:25px auto"><div class="eyebrow">MEMBER ACCESS</div><h1 style="font-size:25px;margin:5px 0 4px">${reg?'Create an account':'Welcome back'}</h1><p class="subtext" style="margin-bottom:17px">${reg?'Pick a handle and join the discussion.':'Sign in to your local demo account.'}</p><section class="section"><form id="authForm" class="form-grid" style="padding:17px"><label><span class="form-label">Username</span><input class="field" name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" autocomplete="username"></label>${reg?'<label><span class="form-label">Display name (optional)</span><input class="field" name="display" maxlength="32" placeholder="How you appear on the board"></label>':''}<label><span class="form-label">Password</span><input class="field" name="password" type="password" required minlength="8" autocomplete="${reg?'new-password':'current-password'}"></label><div class="form-note">Demo accounts are stored only in this browser. Do not use a real password.</div><button class="btn btn-primary">${reg?'Create account':'Sign in'}</button><div id="authError" class="form-error"></div></form></section><p class="subtext">${reg?'Already have an account? <a href="#login">Sign in</a>':'New here? <a href="#register">Create an account</a>'}</p></div>`;
- $('#authForm').addEventListener('submit',e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));const name=d.username.trim().toLowerCase();if(reg){if(db.users.some(x=>x.username===name))return $('#authError').textContent='That username is already taken.';const u={id:id(),username:name,display:d.display.trim()||name,password:d.password,bio:'',created:now()};db.users.push(u);db.session=u.id;save();toast('Account created');go('home')}else{const u=db.users.find(x=>x.username===name&&x.password===d.password);if(!u)return $('#authError').textContent='Incorrect username or password.';db.session=u.id;save();toast('Signed in');go('home')}});
+ $('#authForm').addEventListener('submit',e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));const name=d.username.trim().toLowerCase();if(reg){if(db.users.some(x=>x.username===name))return $('#authError').textContent='That username is already taken.';const u={id:id(),username:name,display:d.display.trim()||name,password:d.password,bio:'',role:db.users.length===0?'admin':'member',banned:false,created:now()};db.users.push(u);db.session=u.id;save();toast('Account created');go('home')}else{const u=db.users.find(x=>x.username===name&&x.password===d.password);if(!u)return $('#authError').textContent='Incorrect username or password.';db.session=u.id;save();toast('Signed in');go('home')}});
 }
 function profilePage(name){
  const u=db.users.find(x=>x.username===name)||user();if(!u){$('#app').innerHTML='<div class="empty">Member not found.</div>';return}
@@ -107,9 +108,17 @@ function messagesPage(target=''){
  $('#newChat').addEventListener('submit',e=>{e.preventDefault();const n=e.target.username.value.trim().toLowerCase();if(!db.users.some(x=>x.username===n)||n===u.username)return toast('Member not found.');go('messages/'+n)});
  $('#sendMessage')?.addEventListener('submit',e=>{e.preventDefault();const body=e.target.body.value.trim();if(!body)return;db.messages.push({id:id(),from:u.id,to:other.id,body,created:now()});save();messagesPage(other.username)});
 }
+function adminPage(){
+ const u=user();if(!u||u.role!=='admin'){$('#app').innerHTML='<div class="empty">Moderator access is only available to the first local demo account.</div>';return}
+ const reports=db.reports.filter(x=>!x.resolved);
+ const reportRows=reports.map(r=>{const p=db.posts.find(x=>x.id===r.postId),who=p&&author(p.userId);return '<div class="thread-row"><div><b class="thread-title">'+esc(who?.username||'Removed post')+'</b><div class="thread-meta">'+esc(r.reason)+' · '+date(r.created)+'</div><div class="thread-meta">'+esc(p?.body||'Post no longer exists')+'</div></div><div class="toolbar"><button class="btn btn-small btn-quiet" data-action="resolve-report" data-id="'+r.id+'">Resolve</button>'+(p?'<button class="btn btn-small btn-quiet danger" data-action="delete-post" data-id="'+p.id+'">Delete post</button>':'')+'</div></div>'}).join('');
+ const threadRows=db.threads.map(t=>'<div class="thread-row"><div><a class="thread-title" href="#thread/'+t.id+'">'+esc(t.title)+'</a><div class="thread-meta">@'+esc(author(t.userId).username)+' · '+(t.locked?'locked':'open')+'</div></div><div class="toolbar"><button class="btn btn-small btn-quiet" data-action="toggle-lock" data-id="'+t.id+'">'+(t.locked?'Unlock':'Lock')+'</button><button class="btn btn-small btn-quiet danger" data-action="delete-thread" data-id="'+t.id+'">Delete</button></div></div>').join('');
+ const memberRows=db.users.map(x=>'<div class="thread-row"><div><b class="thread-title">@'+esc(x.username)+'</b><div class="thread-meta">'+esc(x.display)+' · '+x.role+' · '+(x.banned?'banned':'active')+'</div></div><button class="btn btn-small btn-quiet" data-action="toggle-ban" data-id="'+x.id+'" '+(x.id===u.id?'disabled':'')+'>'+(x.banned?'Unban':'Ban')+'</button></div>').join('');
+ $('#app').innerHTML=pageHead('LOCAL DEMO CONTROLS','Moderation','These controls affect only data stored in this browser.')+'<div class="stat-strip" style="margin-bottom:14px"><div class="stat-box"><strong>'+db.users.filter(x=>!x.banned).length+'</strong><span>active members</span></div><div class="stat-box"><strong>'+db.threads.length+'</strong><span>threads</span></div><div class="stat-box"><strong>'+db.posts.length+'</strong><span>posts</span></div><div class="stat-box"><strong>'+reports.length+'</strong><span>open reports</span></div></div>'+section('Open reports',reportRows||'<div class="empty">No open reports.</div>')+section('Manage threads',threadRows||'<div class="empty">No threads yet.</div>')+section('Members',memberRows);
+}
 function render(){
  nav();const [r,arg]=route();
- if(r==='home')home();else if(r==='forums')forumsPage();else if(r==='forum')forumPage(arg);else if(r==='thread')threadPage(arg);else if(r==='login'||r==='register')authPage(r);else if(r==='profile')profilePage(arg);else if(r==='member')profilePage(arg);else if(r==='search')searchPage(arg||'');else if(r==='bookmarks')bookmarksPage();else if(r==='messages')messagesPage(arg||'');else if(r==='logout'){db.session=null;save();go('home')}else home();
+ if(r==='home')home();else if(r==='forums')forumsPage();else if(r==='forum')forumPage(arg);else if(r==='thread')threadPage(arg);else if(r==='login'||r==='register')authPage(r);else if(r==='profile')profilePage(arg);else if(r==='member')profilePage(arg);else if(r==='search')searchPage(arg||'');else if(r==='bookmarks')bookmarksPage();else if(r==='messages')messagesPage(arg||'');else if(r==='admin')adminPage();else if(r==='logout'){db.session=null;save();go('home')}else home();
 }
 function modal(title,body){$('#modalRoot').innerHTML=`<div class="modal-backdrop" data-action="dismiss"><section class="modal"><div class="modal-head"><h2>${title}</h2><button class="close" data-action="close">×</button></div>${body}</section></div>`}
 function closeModal(){$('#modalRoot').innerHTML=''}
@@ -122,6 +131,11 @@ document.addEventListener('click',e=>{
  if(act==='react'){const tid=route()[1],u=user(),kind=a.dataset.kind,i=db.reactions.findIndex(x=>x.userId===u.id&&x.threadId===tid&&x.kind===kind);if(i>=0)db.reactions.splice(i,1);else db.reactions.push({userId:u.id,threadId:tid,kind});save();render();return}
  if(act==='report'){if(!user())return go('login');modal('Report post',`<form id="reportForm" class="form-grid"><p class="subtext">Tell the moderators what needs attention.</p><textarea name="reason" maxlength="500" required placeholder="Reason for report…"></textarea><button class="btn btn-primary">Submit report</button></form>`);$('#reportForm').addEventListener('submit',ev=>{ev.preventDefault();db.reports.push({id:id(),postId:a.dataset.id,by:user().id,reason:ev.target.reason.value,created:now()});save();closeModal();toast('Report submitted')});return}
  if(act==='message-user'){go('messages/'+a.dataset.user);return}
+ if(act==='resolve-report'){if(user()?.role!=='admin')return;const r=db.reports.find(x=>x.id===a.dataset.id);if(r)r.resolved=true;save();render();return}
+ if(act==='toggle-lock'){if(user()?.role!=='admin')return;const t=db.threads.find(x=>x.id===a.dataset.id);if(t)t.locked=!t.locked;save();render();return}
+ if(act==='delete-thread'){if(user()?.role!=='admin'||!confirm('Delete this thread and all its posts?'))return;const tid=a.dataset.id;db.threads=db.threads.filter(x=>x.id!==tid);db.posts=db.posts.filter(x=>x.threadId!==tid);db.bookmarks=db.bookmarks.filter(x=>x.threadId!==tid);db.reactions=db.reactions.filter(x=>x.threadId!==tid);save();render();toast('Thread deleted');return}
+ if(act==='toggle-ban'){if(user()?.role!=='admin')return;const target=db.users.find(x=>x.id===a.dataset.id);if(target&&target.id!==user().id){target.banned=!target.banned;save();render()}return}
+ if(act==='delete-post'){if(user()?.role!=='admin'||!confirm('Delete this post?'))return;db.posts=db.posts.filter(x=>x.id!==a.dataset.id);save();render();return}
 });
 $('#app').addEventListener('submit',e=>{
  if(e.target.id==='replyForm'){e.preventDefault();const t=db.threads.find(x=>x.id===route()[1]);if(!t||t.locked)return;db.posts.push({id:id(),threadId:t.id,userId:user().id,body:e.target.body.value.trim(),created:now(),edited:false});t.updated=now();save();render();toast('Reply posted')}
