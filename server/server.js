@@ -58,7 +58,7 @@ function setSession(res,userId){const token=crypto.randomBytes(32).toString('hex
 function userFrom(req){const token=req.headers.cookie?.match(/(?:^|; )sid=([^;]+)/)?.[1];if(!token)return null;const s=db.prepare('SELECT s.user_id,u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?').get(hash(decodeURIComponent(token)),Date.now());return s?.banned?null:s||null}
 function auth(req,res,next){req.user=userFrom(req);if(!req.user)return res.status(401).json({error:'Authentication required'});next()}
 function admin(req,res,next){auth(req,res,()=>req.user.role==='admin'?next():res.status(403).json({error:'Admin access required'}))}
-function cleanUser(u){return u&&{id:u.id,username:u.username,display_name:u.display_name,role:u.role,created_at:u.created_at}}
+function cleanUser(u){return u&&{id:u.id,username:u.username,display_name:u.display_name,bio:u.bio||'',role:u.role,created_at:u.created_at}}
 function validUsername(s){return typeof s==='string'&&/^[a-zA-Z0-9_]{3,24}$/.test(s)}
 function validBody(s,max=10000){return typeof s==='string'&&s.trim().length>0&&s.length<=max}
 
@@ -102,7 +102,7 @@ app.put('/api/posts/:id',auth,(req,res)=>{
 });
 app.delete('/api/posts/:id',auth,(req,res)=>{const p=db.prepare('SELECT * FROM posts WHERE id=?').get(Number(req.params.id));if(!p)return res.status(404).json({error:'Post not found'});if(p.user_id!==req.user.id&&req.user.role!=='admin')return res.status(403).json({error:'Not allowed'});db.prepare('DELETE FROM posts WHERE id=?').run(p.id);res.json({ok:true})});
 app.get('/api/search',(req,res)=>{const q=String(req.query.q||'').trim();if(q.length<2||q.length>80)return res.status(400).json({error:'Search must be 2-80 characters'});res.json({threads:db.prepare(`SELECT DISTINCT t.*,f.name forum_name,u.username,u.display_name FROM threads t JOIN posts p ON p.thread_id=t.id JOIN forums f ON f.id=t.forum_id JOIN users u ON u.id=t.user_id WHERE t.title LIKE ? OR p.body LIKE ? ORDER BY t.updated_at DESC LIMIT 50`).all('%'+q+'%','%'+q+'%')})});
-app.get('/api/users/:username',(req,res)=>{const u=db.prepare('SELECT id,username,display_name,role,created_at FROM users WHERE username=?').get(req.params.username);if(!u)return res.status(404).json({error:'User not found'});res.json({user:u})});
+app.get('/api/users/:username',(req,res)=>{const u=db.prepare('SELECT id,username,display_name,bio,role,created_at FROM users WHERE username=?').get(req.params.username);if(!u)return res.status(404).json({error:'User not found'});res.json({user:u})});
 app.post('/api/reports',auth,(req,res)=>{const p=db.prepare('SELECT id FROM posts WHERE id=?').get(Number(req.body.post_id));if(!p||!validBody(req.body.reason,500))return res.status(400).json({error:'Invalid report'});db.prepare('INSERT INTO reports(post_id,user_id,reason,created_at) VALUES(?,?,?,?)').run(p.id,req.user.id,req.body.reason.trim(),now());res.json({ok:true})});
 app.get('/api/admin/reports',admin,(req,res)=>res.json({reports:db.prepare(`SELECT r.*,p.body,u.username reporter FROM reports r JOIN posts p ON p.id=r.post_id JOIN users u ON u.id=r.user_id WHERE r.resolved=0 ORDER BY r.id DESC`).all()}));
 app.post('/api/admin/users/:id/ban',admin,(req,res)=>{db.prepare('UPDATE users SET banned=1 WHERE id=?').run(Number(req.params.id));db.prepare('DELETE FROM sessions WHERE user_id=?').run(Number(req.params.id));res.json({ok:true})});
