@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#111214">
+  <meta name="description" content="BackdoorForums — security research, development, CTFs and privacy.">
+  <title>BackdoorForums</title>
+  <link rel="stylesheet" href="./assets/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#home" aria-label="BackdoorForums home">
+      <span class="brand-mark">B</span><span>BACKDOOR<span class="brand-light">FORUMS</span><small>independent security community</small></span>
+    </a>
+    <nav class="desktop-nav" id="desktopNav"></nav>
+    <button class="mobile-menu" id="menuToggle" aria-label="Toggle navigation">☰</button>
+  </header>
+  <div class="mobile-nav" id="mobileNav"></div>
+  <main id="app" class="shell" tabindex="-1">
+    <div class="loading"><span class="pulse-dot"></span> Loading board…</div>
+  </main>
+  <footer class="site-footer">
+    <span>BACKDOORFORUMS</span><span>Independent discussion. Authorized research.</span>
+    <span class="demo-label">STATIC DEMO · DATA STAYS IN THIS BROWSER</span>
+  </footer>
+  <div id="modalRoot"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="./assets/app.js" defer></script>
+</body>
+</html>
