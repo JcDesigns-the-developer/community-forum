@@ -1,10 +1,35 @@
 services:
   forum:
     build: .
+    container_name: backdoorforums-web
     restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
     ports:
-      - "127.0.0.1:3000:3000"
-    env_file:
-      - .env
+      - "${HTTP_PORT:-8080}:80"
     volumes:
-      - ./data:/app/data
+      - ./:/var/www/html
+    environment:
+      TZ: UTC
+
+  database:
+    image: mariadb:11.4
+    container_name: backdoorforums-db
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${DB_NAME:-backdoorforums}
+      MARIADB_USER: ${DB_USER:-backdoorforums}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in .env}
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - backdoorforums_db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  backdoorforums_db:

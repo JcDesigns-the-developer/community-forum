@@ -1,0 +1,187 @@
+/*
+ * BackdoorForums — a compact, restrained dark theme.
+ * Built as a child style; phpBB core and prosilver templates remain untouched.
+ */
+:root {
+  --bf-bg: #111214;
+  --bf-panel: #191b1f;
+  --bf-panel-raised: #202329;
+  --bf-border: #30343b;
+  --bf-text: #d9dce1;
+  --bf-muted: #9299a4;
+  --bf-accent: #a94343;
+  --bf-accent-hover: #c45454;
+  --bf-link: #d47a7a;
+  --bf-radius: 3px;
+}
+
+html, body {
+  background: var(--bf-bg);
+  color: var(--bf-text);
+}
+
+body {
+  font-size: 13px;
+}
+
+a, a:visited { color: var(--bf-link); }
+a:hover, a:focus { color: #f0a0a0; }
+
+.wrap {
+  max-width: 1180px;
+  background: transparent;
+}
+
+.headerbar, .forabg, .forumbg, .panel, .post, .navbar,
+.dropdown-contents, .stat-block, .rules, .search-box,
+fieldset, .message-box, .attachbox {
+  background: var(--bf-panel);
+  border: 1px solid var(--bf-border);
+  border-radius: var(--bf-radius);
+  box-shadow: none;
+}
+
+.headerbar {
+  margin-bottom: 12px;
+  padding: 20px 22px;
+  border-top: 2px solid var(--bf-accent);
+}
+
+.headerbar .inner { color: var(--bf-text); }
+
+.site-description h1 {
+  color: #f1f2f4;
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: .2px;
+  text-transform: none;
+}
+
+.site-description p {
+  color: var(--bf-muted);
+  font-size: 12px;
+}
+
+.navbar {
+  margin-bottom: 12px;
+  padding: 7px 12px;
+}
+
+.navbar a, .navlinks a { color: var(--bf-text); }
+
+.forabg, .forumbg {
+  margin-bottom: 10px;
+  padding: 0;
+  overflow: hidden;
+}
+
+ul.topiclist li.header, .forabg .header, .forumbg .header {
+  background: #24272d;
+  border-bottom: 1px solid var(--bf-border);
+  color: #f0f1f3;
+}
+
+li.header dt, li.header dd { color: #f0f1f3; }
+
+li.row, .bg1, .bg2 {
+  background: var(--bf-panel);
+  border-top: 1px solid #292d33;
+}
+
+li.row:hover { background: var(--bf-panel-raised); }
+
+li.row strong, .forumtitle, .topictitle {
+  color: #e7e9ed;
+}
+
+li.row dd, .lastpost, .responsive-show, .pagination {
+  color: var(--bf-muted);
+}
+
+.panel {
+  padding: 12px 15px;
+}
+
+.post {
+  margin-bottom: 12px;
+  padding: 14px;
+}
+
+.postbody, .content { color: var(--bf-text); }
+.postprofile { border-color: var(--bf-border); }
+.postprofile .username { color: #f0f1f3; }
+
+.button, .button1, .button2, input.button1, input.button2,
+a.button1, a.button2 {
+  background: #292d33;
+  border: 1px solid #424852;
+  border-radius: 3px;
+  color: #e7e9ed;
+  box-shadow: none;
+  transition: background .12s ease, border-color .12s ease;
+}
+
+.button:hover, .button1:hover, .button2:hover,
+input.button1:hover, input.button2:hover,
+a.button1:hover, a.button2:hover {
+  background: #373c44;
+  border-color: #656d79;
+  color: #fff;
+}
+
+.button1, input.button1, a.button1 {
+  background: var(--bf-accent);
+  border-color: var(--bf-accent);
+  color: #fff;
+}
+
+.button1:hover, input.button1:hover, a.button1:hover {
+  background: var(--bf-accent-hover);
+  border-color: var(--bf-accent-hover);
+}
+
+input.inputbox, textarea.inputbox, select {
+  background: #111316;
+  border: 1px solid #3a4049;
+  border-radius: 3px;
+  color: var(--bf-text);
+}
+
+input.inputbox:focus, textarea.inputbox:focus, select:focus {
+  border-color: var(--bf-accent);
+  outline: 1px solid var(--bf-accent);
+}
+
+.dropdown-contents { padding: 7px; }
+.dropdown-contents a:hover { background: var(--bf-panel-raised); }
+
+.pagination li a, .pagination li span {
+  background: #24272d;
+  border-color: var(--bf-border);
+  color: var(--bf-text);
+}
+
+.pagination li.active span {
+  background: var(--bf-accent);
+  border-color: var(--bf-accent);
+  color: #fff;
+}
+
+hr, .rules hr { border-color: var(--bf-border); }
+
+.copyright, .footerbar, .footerbar a {
+  color: var(--bf-muted);
+}
+
+blockquote, code, .codebox, .attachbox {
+  background: #141619;
+  border-color: var(--bf-border);
+  color: var(--bf-text);
+}
+
+@media (max-width: 700px) {
+  .wrap { padding: 0 7px; }
+  .headerbar { padding: 15px; }
+  .site-description h1 { font-size: 21px; }
+  .post { padding: 10px; }
+}

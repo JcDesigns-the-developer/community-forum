@@ -1,0 +1,3 @@
+/* BackdoorForums inherits phpBB's prosilver layout and adds its own theme layer. */
+@import url("../../prosilver/theme/stylesheet.css");
+@import url("backdoorforums.css");

@@ -1,7 +1,10 @@
-node_modules
 .git
+.github
 .env
-data
-*.log
-tor/*.key
-tor/*.auth_private
+config.php
+cache
+store
+files
+images/avatars/upload
+*.zip
+*.sql
